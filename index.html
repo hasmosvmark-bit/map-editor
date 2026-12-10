@@ -10,56 +10,13 @@
         document.head.appendChild(s);
     </script>
     <style>
-        body { 
-            margin: 0; 
-            background: #1e1e1e; 
-            color: white; 
-            font-family: sans-serif; 
-            display: flex; 
-            flex-direction: column; 
-            height: 100vh; 
-            overflow: hidden; 
-        }
-        #toolbar { 
-            padding: 8px; 
-            background: #2c2c2c; 
-            display: flex; 
-            flex-wrap: wrap; 
-            gap: 6px; 
-            align-items: center; 
-            z-index: 10; 
-        }
-        select, input, button { 
-            padding: 6px 10px; 
-            border-radius: 6px; 
-            border: none; 
-            font-size: 14px; 
-        }
-        button { 
-            background: #3b82f6; 
-            color: white; 
-            font-weight: bold; 
-            cursor: pointer; 
-        }
-        button.save { 
-            background: #10b981; 
-            margin-left: auto; 
-        }
-        #canvas-container { 
-            flex: 1; 
-            overflow: auto; 
-            display: flex; 
-            justify-content: center; 
-            align-items: center; 
-            touch-action: none; 
-            background: #111;
-        }
-        canvas { 
-            border: 1px solid #555; 
-            max-width: 100%; 
-            max-height: 100%; 
-            background: #2a2a2a;
-        }
+        body { margin: 0; background: #1e1e1e; color: white; font-family: sans-serif; display: flex; flex-direction: column; height: 100vh; overflow: hidden; }
+        #toolbar { padding: 8px; background: #2c2c2c; display: flex; flex-wrap: wrap; gap: 6px; align-items: center; z-index: 10; }
+        select, input, button { padding: 6px 10px; border-radius: 6px; border: none; font-size: 14px; }
+        button { background: #3b82f6; color: white; font-weight: bold; cursor: pointer; }
+        button.save { background: #10b981; margin-left: auto; }
+        #canvas-container { flex: 1; overflow: auto; display: flex; justify-content: center; align-items: center; touch-action: none; background: #111; }
+        canvas { border: 1px solid #555; max-width: 100%; max-height: 100%; background: #2a2a2a; }
     </style>
 </head>
 <body>
@@ -71,7 +28,7 @@
     <button onclick="addFaction()">+ Фракция</button>
     <button onclick="setLandMode()" style="background:#d97706;">🏝️ Суша</button>
     <input type="range" id="brushSize" min="5" max="50" value="20" style="width: 70px;">
-    <button class="save" onclick="saveMap()">✅ Готово</button>
+    <button class="save" id="saveBtn" onclick="saveMap()">✅ Готово</button>
 </div>
 
 <div id="canvas-container">
@@ -79,6 +36,8 @@
 </div>
 
 <script>
+    const IMGBB_API_KEY = "c33e2a008bbcf77e2d8bbf7adcdd0a7c";
+
     const tg = window.Telegram ? window.Telegram.WebApp : null;
     if (tg) { tg.expand(); }
 
@@ -109,9 +68,7 @@
         currentColor = factionSelect.value;
     }
 
-    factionSelect.onchange = () => { 
-        currentColor = factionSelect.value; 
-    };
+    factionSelect.onchange = () => { currentColor = factionSelect.value; };
 
     function addFaction() {
         const name = document.getElementById('newFactionName').value.trim();
@@ -128,17 +85,21 @@
         currentColor = "#c2b280";
     }
 
+    const urlParams = new URLSearchParams(window.location.search);
+    const customImg = urlParams.get('img');
+
     const img = new Image();
-    img.src = 'map.png?t=' + new Date().getTime();
+    if (customImg) {
+        img.crossOrigin = "Anonymous";
+        img.src = customImg;
+    } else {
+        img.src = 'map.png?t=' + new Date().getTime();
+    }
     
     img.onload = () => {
         canvas.width = img.width;
         canvas.height = img.height;
         ctx.drawImage(img, 0, 0);
-    };
-
-    img.onerror = () => {
-        alert("Не удалось загрузить map.png! Убедись, что картинка лежит рядом с index.html в репозитории.");
     };
 
     function getPos(e) {
@@ -171,24 +132,34 @@
     canvas.addEventListener('touchmove', draw, {passive: false});
     window.addEventListener('touchend', () => { isDrawing = false; });
 
-    function saveMap() {
-        const tempCanvas = document.createElement('canvas');
-        const maxSide = 400; 
-        const scale = Math.min(maxSide / canvas.width, maxSide / canvas.height, 1);
-        tempCanvas.width = canvas.width * scale;
-        tempCanvas.height = canvas.height * scale;
-        tempCanvas.getContext('2d').drawImage(canvas, 0, 0, tempCanvas.width, tempCanvas.height);
+    async function saveMap() {
+        const btn = document.getElementById('saveBtn');
+        btn.disabled = true;
+        btn.textContent = "⏳ Загрузка...";
 
-        const dataUrl = tempCanvas.toDataURL('image/jpeg', 0.45);
-        
-        if (dataUrl.length > 4000) {
-            alert("Картинка слишком большая (" + dataUrl.length + " байт).");
-            return;
-        }
-        if (window.Telegram && window.Telegram.WebApp) {
-            window.Telegram.WebApp.sendData(dataUrl);
-        } else {
-            alert("Открой этот сайт через кнопку в Telegram-боте, чтобы отправить карту!");
+        try {
+            const base64Img = canvas.toDataURL('image/png').split(',')[1];
+            const formData = new FormData();
+            formData.append("image", base64Img);
+
+            const uploadUrl = "https://" + "https://imgbb.com" + IMGBB_API_KEY;
+            const res = await fetch(uploadUrl, {
+                method: "POST",
+                body: formData
+            });
+            const data = await res.json();
+
+            if (data.success && window.Telegram && window.Telegram.WebApp) {
+                window.Telegram.WebApp.sendData(data.data.url);
+            } else {
+                alert("Ошибка загрузки на ImgBB: " + JSON.stringify(data));
+                btn.disabled = false;
+                btn.textContent = "✅ Готово";
+            }
+        } catch (err) {
+            alert("Ошибка сети: " + err);
+            btn.disabled = false;
+            btn.textContent = "✅ Готово";
         }
     }
 
