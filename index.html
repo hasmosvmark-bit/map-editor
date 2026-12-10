@@ -1,0 +1,198 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>Редактор Карты</title>
+    <script>
+        var s = document.createElement('script');
+        s.src = 'https://' + 'telegram.org/js/telegram-web-app.js';
+        document.head.appendChild(s);
+    </script>
+    <style>
+        body { 
+            margin: 0; 
+            background: #1e1e1e; 
+            color: white; 
+            font-family: sans-serif; 
+            display: flex; 
+            flex-direction: column; 
+            height: 100vh; 
+            overflow: hidden; 
+        }
+        #toolbar { 
+            padding: 8px; 
+            background: #2c2c2c; 
+            display: flex; 
+            flex-wrap: wrap; 
+            gap: 6px; 
+            align-items: center; 
+            z-index: 10; 
+        }
+        select, input, button { 
+            padding: 6px 10px; 
+            border-radius: 6px; 
+            border: none; 
+            font-size: 14px; 
+        }
+        button { 
+            background: #3b82f6; 
+            color: white; 
+            font-weight: bold; 
+            cursor: pointer; 
+        }
+        button.save { 
+            background: #10b981; 
+            margin-left: auto; 
+        }
+        #canvas-container { 
+            flex: 1; 
+            overflow: auto; 
+            display: flex; 
+            justify-content: center; 
+            align-items: center; 
+            touch-action: none; 
+            background: #111;
+        }
+        canvas { 
+            border: 1px solid #555; 
+            max-width: 100%; 
+            max-height: 100%; 
+            background: #2a2a2a;
+        }
+    </style>
+</head>
+<body>
+
+<div id="toolbar">
+    <select id="factionSelect"></select>
+    <input type="text" id="newFactionName" placeholder="Новая фракция" style="width: 110px;">
+    <input type="color" id="newFactionColor" value="#ff00ff">
+    <button onclick="addFaction()">+ Фракция</button>
+    <button onclick="setLandMode()" style="background:#d97706;">🏝️ Суша</button>
+    <input type="range" id="brushSize" min="5" max="50" value="20" style="width: 70px;">
+    <button class="save" onclick="saveMap()">✅ Готово</button>
+</div>
+
+<div id="canvas-container">
+    <canvas id="mapCanvas"></canvas>
+</div>
+
+<script>
+    const tg = window.Telegram ? window.Telegram.WebApp : null;
+    if (tg) { tg.expand(); }
+
+    const canvas = document.getElementById('mapCanvas');
+    const ctx = canvas.getContext('2d');
+    const factionSelect = document.getElementById('factionSelect');
+    
+    let factions = [
+        { name: "Мусостан", color: "#e5e070" },
+        { name: "Хасмалостан", color: "#d49a6a" },
+        { name: "Водостан", color: "#a66e38" },
+        { name: "Арбузостан", color: "#769c38" },
+        { name: "Жирвск ГринЮвоск", color: "#d4d955" },
+        { name: "Алюминостан", color: "#c95b1e" }
+    ];
+
+    let currentColor = factions[0].color;
+    let isDrawing = false;
+
+    function updateFactionsUI() {
+        factionSelect.innerHTML = '';
+        factions.forEach(f => {
+            let opt = document.createElement('option');
+            opt.value = f.color;
+            opt.textContent = f.name;
+            factionSelect.appendChild(opt);
+        });
+        currentColor = factionSelect.value;
+    }
+
+    factionSelect.onchange = () => { 
+        currentColor = factionSelect.value; 
+    };
+
+    function addFaction() {
+        const name = document.getElementById('newFactionName').value.trim();
+        const color = document.getElementById('newFactionColor').value;
+        if (!name) return alert("Введи название фракции!");
+        factions.push({ name, color });
+        updateFactionsUI();
+        factionSelect.value = color;
+        currentColor = color;
+        document.getElementById('newFactionName').value = '';
+    }
+
+    function setLandMode() {
+        currentColor = "#c2b280";
+    }
+
+    const img = new Image();
+    img.src = 'map.png?t=' + new Date().getTime();
+    
+    img.onload = () => {
+        canvas.width = img.width;
+        canvas.height = img.height;
+        ctx.drawImage(img, 0, 0);
+    };
+
+    img.onerror = () => {
+        alert("Не удалось загрузить map.png! Убедись, что картинка лежит рядом с index.html в репозитории.");
+    };
+
+    function getPos(e) {
+        const rect = canvas.getBoundingClientRect();
+        const clientX = e.touches ? e.touches[0].clientX : e.clientX;
+        const clientY = e.touches ? e.touches[0].clientY : e.clientY;
+        return {
+            x: (clientX - rect.left) * (canvas.width / rect.width),
+            y: (clientY - rect.top) * (canvas.height / rect.height)
+        };
+    }
+
+    function draw(e) {
+        if (!isDrawing) return;
+        e.preventDefault();
+        const pos = getPos(e);
+        const size = document.getElementById('brushSize').value;
+        ctx.fillStyle = currentColor;
+        ctx.globalAlpha = 0.65;
+        ctx.beginPath();
+        ctx.arc(pos.x, pos.y, size, 0, Math.PI * 2);
+        ctx.fill();
+    }
+
+    canvas.addEventListener('mousedown', (e) => { isDrawing = true; draw(e); });
+    canvas.addEventListener('mousemove', draw);
+    window.addEventListener('mouseup', () => { isDrawing = false; });
+
+    canvas.addEventListener('touchstart', (e) => { isDrawing = true; draw(e); }, {passive: false});
+    canvas.addEventListener('touchmove', draw, {passive: false});
+    window.addEventListener('touchend', () => { isDrawing = false; });
+
+    function saveMap() {
+        const tempCanvas = document.createElement('canvas');
+        const maxSide = 400; 
+        const scale = Math.min(maxSide / canvas.width, maxSide / canvas.height, 1);
+        tempCanvas.width = canvas.width * scale;
+        tempCanvas.height = canvas.height * scale;
+        tempCanvas.getContext('2d').drawImage(canvas, 0, 0, tempCanvas.width, tempCanvas.height);
+
+        const dataUrl = tempCanvas.toDataURL('image/jpeg', 0.45);
+        
+        if (dataUrl.length > 4000) {
+            alert("Картинка слишком большая (" + dataUrl.length + " байт).");
+            return;
+        }
+        if (window.Telegram && window.Telegram.WebApp) {
+            window.Telegram.WebApp.sendData(dataUrl);
+        } else {
+            alert("Открой этот сайт через кнопку в Telegram-боте, чтобы отправить карту!");
+        }
+    }
+
+    updateFactionsUI();
+</script>
+</body>
+</html>
